@@ -30,6 +30,10 @@ describe("parseGovernanceReport 契约校验", () => {
     const base = structuredClone(DEMO_GOVERNANCE_PRESETS[0].report) as unknown as Record<string, unknown>;
     assert.equal(parseGovernanceReport(null).ok, false);
 
+    assert.equal(parseGovernanceReport({ ...base, readiness_score: 63.5 }).ok, false);
+    const issue = DEMO_GOVERNANCE_PRESETS[0].report.issues[0];
+    assert.equal(parseGovernanceReport({ ...base, issues: [{ ...issue, category: "非法类别" }] }).ok, false);
+
     const badGrade = { ...base, readiness_grade: "E" };
     const r1 = parseGovernanceReport(badGrade);
     assert.equal(r1.ok, false);
@@ -64,6 +68,15 @@ describe("simulateRetrievalQuota 证据配额模拟器", () => {
     assert.ok(sim.delta.table_cell < 0);
     assert.equal(sim.delta.paragraph + sim.delta.table_cell + sim.delta.figure, 0);
     assert.equal(sim.changed, true);
+  });
+
+  it("保留图表席位，并支持空的检索窗口", () => {
+    const dist = { ...DEMO_GOVERNANCE_PRESETS[0].report.evidence_distribution,
+      paragraph: 5, table_cell: 5, figure: 90 };
+    const sim = simulateRetrievalQuota(dist, 20, 0.5);
+    assert.equal(sim.rebalanced.figure, sim.baseline.figure);
+    assert.equal(sim.delta.paragraph, 1);
+    assert.equal(simulateRetrievalQuota(dist, 0, 0.5).effectiveK, 0);
   });
 
   it("当原始正文席位已达到保底比例时不触发配额重排", () => {

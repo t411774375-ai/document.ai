@@ -7,6 +7,7 @@ import type {
   GovernanceChecklistStatus,
   GovernanceEvidenceDistribution,
   GovernanceIssue,
+  GovernanceIssueCategory,
   GovernanceIssueSeverity,
   GovernanceSummary,
   ReadinessGrade,
@@ -69,19 +70,21 @@ export const CHECKLIST_STATUS_LABEL: Record<GovernanceChecklistStatus, string> =
   fail: "未通过",
 };
 
-export const GOVERNANCE_CATEGORY_LABELS: Record<string, string> = {
+export const GOVERNANCE_CATEGORY_LABELS: Record<GovernanceIssueCategory, string> = {
   missing_effective_date: "缺失生效期",
   expired_without_successor: "过期断档",
-  overlapping_version_conflict: "版本时效重叠",
-  table_heavy_version: "表格证据挤占",
+  version_conflict: "版本时效重叠",
+  table_heavy: "表格证据挤占",
   prompt_injection_risk: "疑似提示注入",
-  acl_coverage: "权限范围缺失",
-  index_reconcile: "索引对账差异",
-  unreviewed_backlog: "待审核积压",
+
 };
 
+function isGovernanceCategory(value: unknown): value is GovernanceIssueCategory {
+  return typeof value === "string" && Object.hasOwn(GOVERNANCE_CATEGORY_LABELS, value);
+}
+
 export function formatGovernanceCategory(category: string): string {
-  return GOVERNANCE_CATEGORY_LABELS[category] ?? category;
+  return isGovernanceCategory(category) ? GOVERNANCE_CATEGORY_LABELS[category] : category;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -117,8 +120,8 @@ export function parseGovernanceReport(
   if (!isNonEmptyString(raw.tenant_id)) {
     return { ok: false, error: "缺少有效字段 tenant_id（租户标识）" };
   }
-  if (!isFiniteNumber(raw.readiness_score) || raw.readiness_score < 0 || raw.readiness_score > 100) {
-    return { ok: false, error: "readiness_score 必须是 0 到 100 之间的数值" };
+  if (!isNonNegativeInt(raw.readiness_score) || raw.readiness_score > 100) {
+    return { ok: false, error: "readiness_score 必须是 0 到 100 之间的整数" };
   }
   if (typeof raw.readiness_grade !== "string" || !VALID_GRADES.has(raw.readiness_grade as ReadinessGrade)) {
     return { ok: false, error: "readiness_grade 必须为 A、B、C、D 之一" };
@@ -180,8 +183,8 @@ export function parseGovernanceReport(
       !isNonEmptyString(item.issue_id) ||
       typeof item.severity !== "string" ||
       !VALID_SEVERITIES.has(item.severity as GovernanceIssueSeverity) ||
-      !isNonEmptyString(item.category) ||
-      !isNonEmptyString(item.doc_title) ||
+      !isGovernanceCategory(item.category) ||
+      typeof item.doc_title !== "string" ||
       typeof item.version_label !== "string" ||
       !isNonEmptyString(item.detail) ||
       !isNonEmptyString(item.action)
@@ -229,7 +232,7 @@ export function parseGovernanceReport(
   const report: EnterpriseKnowledgeBaseAuditReport = {
     generated_at: raw.generated_at,
     tenant_id: raw.tenant_id,
-    readiness_score: Math.round(raw.readiness_score * 10) / 10,
+    readiness_score: raw.readiness_score,
     readiness_grade: raw.readiness_grade as ReadinessGrade,
     summary: {
       total_documents: raw.summary.total_documents as number,
@@ -314,7 +317,7 @@ export function simulateRetrievalQuota(
   topK: number,
   minProseRatio: number,
 ): QuotaSimulationResult {
-  const safeTopK = Math.max(1, Math.floor(topK));
+  const safeTopK = Math.max(0, Math.floor(topK));
   const clampedRatio = Math.max(0, Math.min(1, minProseRatio));
   const totalAvailable = distribution.paragraph + distribution.table_cell + distribution.figure;
   const effectiveK = Math.min(safeTopK, totalAvailable);
@@ -331,29 +334,13 @@ export function simulateRetrievalQuota(
   const desiredProse = Math.ceil(effectiveK * clampedRatio);
   const targetProseSeats = Math.min(distribution.paragraph, effectiveK, desiredProse);
 
-  let rebalanced: QuotaSeatAllocation;
-  if (baseline.paragraph >= targetProseSeats) {
-    rebalanced = { ...baseline };
-  } else {
-    const restSeats = effectiveK - targetProseSeats;
-    const nonProse = allocateProportionally(
-      {
-        paragraph: 0,
-        table_cell: distribution.table_cell,
-        figure: distribution.figure,
-      },
-      restSeats,
-    );
-    // 若表格和图表总数不足以填满剩余席位，则将余量继续补给正文段落
-    const unfilled = restSeats - nonProse.total;
-    const finalParagraph = Math.min(distribution.paragraph, targetProseSeats + unfilled);
-    rebalanced = {
-      paragraph: finalParagraph,
-      table_cell: nonProse.table_cell,
-      figure: nonProse.figure,
-      total: finalParagraph + nonProse.table_cell + nonProse.figure,
-    };
-  }
+  // 与检索器一致，仅从表格单元格中释放正文名额，图表席位保持原数。
+  const swaps = Math.min(baseline.table_cell, Math.max(0, targetProseSeats - baseline.paragraph));
+  const rebalanced = {
+    ...baseline,
+    paragraph: baseline.paragraph + swaps,
+    table_cell: baseline.table_cell - swaps,
+  };
 
   const delta = {
     paragraph: rebalanced.paragraph - baseline.paragraph,
@@ -456,7 +443,7 @@ export const DEMO_GOVERNANCE_PRESETS: GovernancePreset[] = [
         {
           issue_id: "GOV-001",
           severity: "high",
-          category: "overlapping_version_conflict",
+          category: "version_conflict",
           doc_title: "集团差旅费报销管理办法",
           version_label: "v2 / v3",
           detail: "v2（2024-01-01 至未封口）与 v3（2026-01-01 起生效）存在有效期重叠，未建立 supersedes 替代关系，当前时点检索可能同时命中两套一线城市住宿标准。",
@@ -474,7 +461,7 @@ export const DEMO_GOVERNANCE_PRESETS: GovernancePreset[] = [
         {
           issue_id: "GOV-003",
           severity: "high",
-          category: "overlapping_version_conflict",
+          category: "version_conflict",
           doc_title: "研发项目奖金核算与发放细则",
           version_label: "v1 / 2026补充通知",
           detail: "主制度 v1 与《2026 年度研发激励补充通知》对核心骨干系数取值存在冲突，但未标注 conflicts 关系。",
@@ -492,7 +479,7 @@ export const DEMO_GOVERNANCE_PRESETS: GovernancePreset[] = [
         {
           issue_id: "GOV-005",
           severity: "medium",
-          category: "table_heavy_version",
+          category: "table_heavy",
           doc_title: "全国各城市差旅及招待费标准明细表",
           version_label: "v3",
           detail: "该版本包含 486 条表格单元格证据（占比 91.4%），在向量 Top-20 检索中容易挤占《管理办法》正文审批例外条款。",
@@ -585,7 +572,7 @@ export const DEMO_GOVERNANCE_PRESETS: GovernancePreset[] = [
         {
           issue_id: "GOV-101",
           severity: "low",
-          category: "table_heavy_version",
+          category: "table_heavy",
           doc_title: "2026 年度集团职级与薪酬宽带对照表",
           version_label: "v2",
           detail: "该独立附表仅含表格证据（184 条单元格），当前库级表格占比 32.7% 处于健康区间。",
@@ -651,7 +638,7 @@ export const DEMO_GOVERNANCE_PRESETS: GovernancePreset[] = [
         {
           issue_id: "FIN-001",
           severity: "high",
-          category: "table_heavy_version",
+          category: "table_heavy",
           doc_title: "集团预算科目与报销费率全集（2026 汇编）",
           version_label: "v1",
           detail: "批量扫描 PDF 生成 1,120 条表格单元格，正文条款仅 48 段，导致 Top-20 召回中正文规则几乎被完全淹没。",
@@ -660,7 +647,7 @@ export const DEMO_GOVERNANCE_PRESETS: GovernancePreset[] = [
         {
           issue_id: "FIN-002",
           severity: "high",
-          category: "overlapping_version_conflict",
+          category: "version_conflict",
           doc_title: "对外付款与资金审批授权矩阵",
           version_label: "v2 / v3 / v4",
           detail: "三个版本均处于有效状态且无作废日期，50 万元以上付款审批人口径出现三处矛盾。",
