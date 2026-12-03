@@ -284,10 +284,17 @@ export interface GovernanceEvidenceDistribution {
   recommended_min_prose_quota: number;
 }
 
+export type GovernanceIssueCategory =
+  | "missing_effective_date"
+  | "expired_without_successor"
+  | "version_conflict"
+  | "table_heavy"
+  | "prompt_injection_risk";
+
 export interface GovernanceIssue {
   issue_id: string;
   severity: GovernanceIssueSeverity;
-  category: string;
+  category: GovernanceIssueCategory;
   doc_title: string;
   version_label: string;
   detail: string;

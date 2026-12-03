@@ -294,7 +294,7 @@ export default function GovernancePage() {
               </Button>
             </div>
             <CardDescription>
-              支持直接导入 <Code>python -m eaer.governance</Code> 或 <Code>GET /v1/governance/demo-audit</Code> 输出的
+              支持直接导入 <Code>python -m eaer.governance --demo --json</Code> 或 <Code>GET /v1/governance/demo-audit</Code> 输出的
               <Code>EnterpriseKnowledgeBaseAuditReport</Code> JSON 文件。
             </CardDescription>
           </CardHeader>
