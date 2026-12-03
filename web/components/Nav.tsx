@@ -14,6 +14,7 @@ const LINKS: [string, string][] = [
   ["/documents", "文档"],
   ["/evidence", "证据"],
   ["/config", "强制验证"],
+  ["/governance", "知识库治理"],
   ["/identities", "身份"],
 ];
 

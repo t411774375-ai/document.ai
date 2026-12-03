@@ -255,3 +255,59 @@ export interface ArchivedVersion {
 }
 
 export type VersionView = VersionContent | ArchivedVersion;
+
+// ---------------------------------------------------------------------------
+// 企业知识库建设与治理中心（GET /v1/governance/demo-audit 共享 JSON 契约）
+// ---------------------------------------------------------------------------
+
+export type ReadinessGrade = "A" | "B" | "C" | "D";
+export type GovernanceIssueSeverity = "high" | "medium" | "low";
+export type GovernanceChecklistStatus = "pass" | "warning" | "fail";
+
+export interface GovernanceSummary {
+  total_documents: number;
+  total_versions: number;
+  searchable_versions: number;
+  missing_effective_date_count: number;
+  expired_without_successor_count: number;
+  overlapping_version_conflict_count: number;
+  table_heavy_version_count: number;
+  prompt_injection_risk_count: number;
+}
+
+export interface GovernanceEvidenceDistribution {
+  paragraph: number;
+  table_cell: number;
+  figure: number;
+  table_cell_ratio: number;
+  quota_rebalance_recommended: boolean;
+  recommended_min_prose_quota: number;
+}
+
+export interface GovernanceIssue {
+  issue_id: string;
+  severity: GovernanceIssueSeverity;
+  category: string;
+  doc_title: string;
+  version_label: string;
+  detail: string;
+  action: string;
+}
+
+export interface GovernanceChecklistItem {
+  step: string;
+  status: GovernanceChecklistStatus;
+  passed: boolean;
+  detail: string;
+}
+
+export interface EnterpriseKnowledgeBaseAuditReport {
+  generated_at: string;
+  tenant_id: string;
+  readiness_score: number;
+  readiness_grade: ReadinessGrade;
+  summary: GovernanceSummary;
+  evidence_distribution: GovernanceEvidenceDistribution;
+  issues: GovernanceIssue[];
+  checklist: GovernanceChecklistItem[];
+}
