@@ -3,16 +3,18 @@ import json
 import subprocess
 import sys
 from datetime import date, datetime, timezone
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from contract import Checked, Contract
 from eaer.api.app import TokenAuthenticator, create_app
-from eaer.domain.identity import Identity
+from eaer.domain.identity import Identity, Scope
 from eaer.governance import Evidence, Version, audit_knowledge_base
 from eaer.governance.demo_corpus import demo_audit
-from eaer.retrieval.service import Hit, rebalance_evidence_by_kind
+from eaer.retrieval.embed import HashingEmbedder
+from eaer.retrieval.service import Hit, Retriever, rebalance_evidence_by_kind
 from eaer.storage import LocalFileStore
 
 NOW = datetime(2026, 6, 1, tzinfo=timezone.utc)
@@ -33,6 +35,26 @@ def test_quota_preserves_best_evidence_of_each_kind():
 def test_quota_boundaries(kind, k):
     hits = candidates([kind] * 8)
     assert rebalance_evidence_by_kind(hits, k) == hits[:k]
+
+
+def test_retriever_quota_uses_rechecked_candidates():
+    hits = candidates(["table"] * 4 + ["text"] * 4)
+    rows = [dict(id=h.evidence_id, version_id="v", document_id="d", modality=h.modality,
+                 tenant_id="t", doc_type="record", doc_date=None, content=h.content, locator={},
+                 status="searchable", principals=["员工"]) for h in hits]
+    rows[4]["principals"] = ["财务"]
+    rows[5]["status"] = "archived"
+    rows[6]["tenant_id"] = "其他租户"
+    index = Mock()
+    index.snapshot.return_value = index
+    index.search_vector.return_value = [(h.evidence_id, h.score) for h in hits]
+    index.search_text.return_value = []
+    scope = Scope("t", frozenset({"员工"}))
+    for ratio, expected in [(None, ["0", "1"]), (0.5, ["0", "7"])]:
+        conn = Mock()
+        conn.execute.side_effect = [rows, []]
+        retriever = Retriever(conn, index, HashingEmbedder(), top_n=3, top_m=2, min_prose_ratio=ratio)
+        assert [h.evidence_id for h in retriever.search(scope, "报销", today=NOW.date())] == expected
 
 
 def test_demo_detects_five_categories_and_scores():

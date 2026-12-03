@@ -600,7 +600,15 @@ def test_every_operation_has_a_scenario():
 
 
 @pytest.mark.parametrize("op_id", sorted(SCENARIOS))
-def test_operation_conforms_to_the_file(env, op_id):
+def test_operation_conforms_to_the_file(op_id, request, tmp_path):
+    if op_id in {"demoAudit", "auditSnapshot"}:
+        from types import SimpleNamespace
+
+        contract = Contract()
+        app = create_app("unused", LocalFileStore(tmp_path), TokenAuthenticator(TOKENS), lambda: NOW)
+        env = SimpleNamespace(contract=contract, client=Checked(TestClient(app), contract))
+    else:
+        env = request.getfixturevalue("env")
     SCENARIOS[op_id](env)
     op = env.contract.by_id(op_id)
     missing = env.contract.declared(op) - env.contract.seen[op_id]
