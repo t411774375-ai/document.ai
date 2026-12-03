@@ -8,7 +8,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "EAER 演示",
-  description: "EAER 的简易 Web UI：提问、会话、上传、审核、归档、证据与强制验证清单",
+  description: "EAER 的简易 Web UI：提问、会话、上传、审核、归档、证据、强制验证清单与企业知识库治理中心",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

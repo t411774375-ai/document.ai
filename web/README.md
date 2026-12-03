@@ -109,6 +109,7 @@ exec "$@"
 | 文档 `/documents` | `POST /v1/documents/{id}/archive`、`/unarchive` | editor |
 | 证据 `/evidence`、`/evidence/{id}` | `GET /v1/evidence/{id}`（原文、定位、有效期、文档日期与出处；已归档只给提示）；可用全部身份各取一次对比状态码 | 有文档权限角色的任何身份 |
 | 强制验证 `/config` | `GET`、`POST /v1/config/forced-verify`（只能追加） | 读：任何身份；追加：admin |
+| 知识库治理 `/governance` | 优先请求 `GET /v1/governance/demo-audit`；离线自动回退至内置示范语料，支持导入/导出巡检 JSON、四阶段准入清单、风险指标矩阵、Top-K 证据配额模拟与问题整改台账 | 离线可用；在线拉取需后端提供治理巡检接口 |
 | 身份 `/identities` | 导入令牌表或逐个添加令牌，检查令牌是否有效 | — |
 
 `/sessions`、`/sessions/{id}` 已并入对话页（跳到 `/?session={id}`）。
