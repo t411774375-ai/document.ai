@@ -53,7 +53,8 @@ DEV_DOC_OPERATIONS = {
 # 设计变更记录 2026-11-16：取版本全文与下载原件（查看引用所在的整份文档、审核时阅读待审核的文档）
 ADDED_OPERATIONS = {("GET", "/v1/versions/{version_id}"), ("GET", "/v1/versions/{version_id}/original"),
                     # 设计变更记录 2026-11-16：租户默认的回答方式（严格或宽松，迁移 0015）
-                    ("GET", "/v1/config/answer-policy"), ("PUT", "/v1/config/answer-policy")}
+                    ("GET", "/v1/config/answer-policy"), ("PUT", "/v1/config/answer-policy"),
+                    ("GET", "/v1/governance/demo-audit"), ("POST", "/v1/governance/audit")}
 
 TOKENS = {
     "tok-ed": Identity("ed", "t1", frozenset({"editor"})),
@@ -529,7 +530,22 @@ def s_get_version_original(e: Env):
     expect(e.app(authorizer=lambda c: Down()).get(url, headers=H("tok-staff")), 503, "authz_unavailable")
 
 
+def s_demo_audit(e):
+    url = "/v1/governance/demo-audit"
+    expect(e.client.get(url, headers=H("tok-staff")), 200)
+    expect(e.client.get(url), 401, "unauthenticated")
+
+
+def s_audit_snapshot(e):
+    url = "/v1/governance/audit"
+    body = {"documents": [], "evidence": []}
+    expect(e.client.post(url, headers=H("tok-staff"), json=body), 200)
+    expect(e.client.post(url, json=body), 401, "unauthenticated")
+    expect(e.client.post(url, headers=H("tok-staff"), json={}), 400, "invalid_request")
+
+
 SCENARIOS = {
+    "demoAudit": s_demo_audit, "auditSnapshot": s_audit_snapshot,
     "query": s_query, "getSession": s_get_session, "cancelSession": s_cancel_session, "getEvidence": s_get_evidence,
     "uploadDocument": s_upload, "listReviewTasks": s_list_review_tasks, "submitReviewDecisions": s_review_decisions,
     "archiveDocument": s_archive, "unarchiveDocument": s_unarchive, "getForcedVerify": s_get_forced_verify,

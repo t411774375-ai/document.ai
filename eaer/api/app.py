@@ -33,6 +33,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from eaer.adapters.authorizer import Authorizer, AuthorizationError, AuthorizerUnavailable, ScopeExpired
 from eaer.domain.identity import Identity, Scope
+from eaer.governance import Evidence, Version, audit_knowledge_base
+from eaer.governance.demo_corpus import demo_audit
 from eaer.ingestion.parsers import UnsupportedFormat
 from eaer.ingestion.pipeline import Ingestion
 from eaer.lifecycle.service import InvalidState, Lifecycle, utcnow
@@ -40,6 +42,12 @@ from eaer.orchestrator import answer_policy as policy, forced_verify as fv
 from eaer.orchestrator.fast import claim_basis
 from eaer.review.service import Review
 from eaer.storage import FileStore
+
+class AuditRequest(BaseModel):
+    documents: list[Version]
+    evidence: list[Evidence]
+    as_of: date | None = None
+
 
 MAX_DECISIONS = 1000
 OPENAPI_FILE = Path(__file__).with_name("openapi.yaml")
@@ -201,6 +209,18 @@ def create_app(database_url: str, store: FileStore, auth: Authenticator,
     Reviewer = Annotated[Identity, Depends(require("reviewer"))]
     Admin = Annotated[Identity, Depends(require("admin"))]
     Anyone = Annotated[Identity, Depends(identity)]
+
+    @app.get("/v1/governance/demo-audit")
+    def get_demo_audit(ident: Anyone):
+        return demo_audit(ident.tenant_id, clock())
+
+    @app.post("/v1/governance/audit")
+    def audit_snapshot(body: AuditRequest, ident: Anyone):
+        try:
+            return audit_knowledge_base(body.documents, body.evidence, tenant_id=ident.tenant_id,
+                                        as_of=body.as_of, now=clock())
+        except ValueError as exc:
+            raise ApiError(400, "invalid_request", str(exc)) from exc
 
     def limited(kind: str, role: str | None):
         """频率限制（11.1）：身份通过后记一次，超过上限 429 并给出 Retry-After。"""

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from math import ceil
 from typing import Protocol
 
 import psycopg
@@ -53,10 +54,29 @@ class Reranker(Protocol):
     def rerank(self, query: str, passages: list[str]) -> list[float]: ...
 
 
+def rebalance_evidence_by_kind(hits: list[Hit], k: int, min_prose_ratio: float = 0.35) -> list[Hit]:
+    """从已核验且按分数排序的候选中，以最低分表格名额换取最高分正文。"""
+    if not 0 <= min_prose_ratio <= 1:
+        raise ValueError("正文配额必须介于零和一之间")
+    limit = min(max(0, k), len(hits))
+    head = hits[:limit]
+    needed = ceil(limit * min_prose_ratio) - sum(h.modality == "text" for h in head)
+    if needed <= 0:
+        return head
+    cells = [i for i, h in enumerate(head) if h.modality == "table"]
+    prose = [h for h in hits[limit:] if h.modality == "text"][:min(needed, len(cells))]
+    if not prose:
+        return head
+    dropped = set(cells[-len(prose):])
+    return [h for i, h in enumerate(head) if i not in dropped] + prose
+
+
 class Retriever:
     def __init__(self, conn: psycopg.Connection, index: SearchIndex, embedder: Embedder,
                  reranker: Reranker | None = None, *, k_lexical: int = 50, k_vector: int = 50,
-                 rrf_k: int = 60, top_n: int = 50, top_m: int = 10, backtrack_factor: int = 3):
+                 rrf_k: int = 60, top_n: int = 50, top_m: int = 10, backtrack_factor: int = 3,
+                 min_prose_ratio: float | None = None):
+        self.min_prose_ratio = min_prose_ratio
         self.conn, self.index, self.embedder, self.reranker = conn, index, embedder, reranker
         self.k_lexical, self.k_vector, self.rrf_k = k_lexical, k_vector, rrf_k
         self.top_n, self.top_m, self.backtrack_factor = top_n, top_m, backtrack_factor
@@ -77,14 +97,19 @@ class Retriever:
             qv = (self.embedder.embed_query(question) if hasattr(self.embedder, "embed_query")
                   else self.embedder.embed([question])[0])            # 查询可带指令前缀，文档不带
             vector = index.search_vector(qv, f, self.k_vector * factor)
-            fused = rrf(lexical, vector, k=self.rrf_k)[: self.top_n * factor]
-            hits = self._recheck(scope, fused, on, system_t, point)[: self.top_n]
+            fused = rrf(lexical, vector, k=self.rrf_k)
+            if self.min_prose_ratio is None:
+                fused = fused[:self.top_n * factor]
+            hits = self._recheck(scope, fused, on, system_t, point)
+            hits = (hits[:self.top_n] if self.min_prose_ratio is None
+                    else rebalance_evidence_by_kind(hits, self.top_n, self.min_prose_ratio))
             rechecked = len(hits)
             if self.reranker is not None and hits:
                 scores = self.reranker.rerank(question, [h.content for h in hits])
                 # 重排后 score 改为重排分数（0–1），编排器据此判断“重排后最高分低于阈值”（8.2）
                 hits = [replace(h, score=s) for s, h in sorted(zip(scores, hits), key=lambda x: -x[0])]
-            hits = hits[: self.top_m]
+            hits = (hits[:self.top_m] if self.min_prose_ratio is None
+                    else rebalance_evidence_by_kind(hits, self.top_m, self.min_prose_ratio))
             # 各阶段的候选数（13.3“检索候选数”）；只记数量，不记证据内容
             set_attrs(sp, {"eaer.candidates.lexical": len(lexical), "eaer.candidates.vector": len(vector),
                            "eaer.candidates.fused": len(fused), "eaer.candidates.rechecked": rechecked,
